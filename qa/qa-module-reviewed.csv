@@ -413,3 +413,8 @@ tests/unit/cli/test_activity_log.py,CLI & Terminal UI
 tests/unit/tui/cockpit/test_memory_view_actions.py,CLI & Terminal UI
 tests/unit/tui/cockpit/test_tui_error_boundaries.py,CLI & Terminal UI
 tests/unit/webui/test_webui_assets.py,CLI & Terminal UI
+tests/integration/test_session_rewind.py,Memory & Context
+tests/integration/test_session_turn_ids.py,API & Gateway
+tests/unit/core/test_memory_rewind.py,Memory & Context
+tests/unit/core/test_transcript_rewind.py,Persistence & Data Integrity
+tests/unit/gateway/test_turn_rewind.py,API & Gateway

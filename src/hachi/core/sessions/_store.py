@@ -23,12 +23,15 @@ from typing import Any
 
 from hachi.core.config import get_hachi_paths
 from hachi.core.sessions import _modality_spend, _open
+from hachi.core.sessions._rewind import TranscriptRewindMixin
+from hachi.core.storage import apply_migrations
 
 logger = logging.getLogger(__name__)
 
 _BEFORE_CUTOFF = "FROM sessions WHERE started_at < ?"
 
-class SessionStore:
+
+class SessionStore(TranscriptRewindMixin):
     """SQLite-backed session persistence for cross-session search and analytics.
 
     Designed for append-heavy workloads with minimal read contention.
@@ -202,6 +205,8 @@ class SessionStore:
         if "idx_msg_session_id" not in indexes:
             self._conn.execute("CREATE INDEX idx_msg_session_id ON messages(session_id, id)")
             self._conn.commit()
+        # When a rewind removed the turn; NULL for turns that stand.
+        apply_migrations(self._conn, "interaction_log", [("rewound_at", "TEXT")])
         # NOTE(issue12): no automatic ghost-cleanup runs here. Silently deleting
         # message-less session rows on every DB open is dangerous (it would also
         # remove legacy rows a caller still expects). Cleanup is explicit instead,
@@ -660,7 +665,7 @@ class SessionStore:
         content: str,
         tool_name: str | None = None,
         model: str | None = None,
-    ) -> None:
+    ) -> int | None:
         """Insert a message row synchronously; batch only the COMMIT.
 
         Called after every user input and assistant response.  The INSERT runs
@@ -675,6 +680,10 @@ class SessionStore:
             content: The message text. Truncated to 50K chars to bound DB growth.
             tool_name: Optional tool name if this is a tool call/result.
             model: LLM model id used to generate this message (assistant rows only).
+
+        Returns:
+            The new row's id, which a conversation rewind cuts from, or None if SQLite
+            reports none.
         """
         now = datetime.datetime.now(datetime.UTC).isoformat()
         # Truncate very large tool outputs to prevent DB bloat.
@@ -684,7 +693,7 @@ class SessionStore:
             # Synchronous INSERT: an unknown session_id raises immediately (foreign-key
             # enforcement: start_session must have created the row) and same-connection
             # reads see the row without a flush.
-            self._conn.execute(
+            cursor = self._conn.execute(
                 "INSERT INTO messages (session_id, role, content, tool_name, timestamp, model) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (session_id, role, content, tool_name, now, model),
@@ -693,6 +702,7 @@ class SessionStore:
             self._schedule_flush()
             if self._uncommitted >= self._BATCH_SIZE:
                 self._flush_locked()
+        return cursor.lastrowid
 
     def _schedule_flush(self) -> None:
         """Arm the interval flush timer if it isn't already running (lock must be held)."""

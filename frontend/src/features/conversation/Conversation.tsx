@@ -13,6 +13,7 @@ import { useStore } from '../../lib/store/store';
 import { useHachiStatus } from '../../lib/hooks/useHachiStatus';
 import { useTaskStartBlocker } from '../../lib/hooks/useTaskStarter';
 import { Icon } from '../../components/icons/Icon';
+import { Button } from '../../components/ui/Button';
 import { HachiMascot } from '../../components/brand/HachiMascot';
 import { LeashPrompt } from '../../components/brand/LeashPrompt';
 import type { Integration } from '../../lib/data/types';
@@ -24,6 +25,7 @@ import {
   abortSseLive,
   deleteSessionLive,
   cleanupEmptySessionsLive,
+  getLiveSessionId,
 } from '../../lib/data/domains/chat';
 import ContinuousVoice from './components/ContinuousVoice';
 import { getVoiceConfig } from '../../lib/data/domains/voice';
@@ -33,7 +35,8 @@ import { StarterButton } from './components/StarterButton';
 import { ConversationComposer } from './components/composer/ConversationComposer';
 import { JumpToLatest } from '../../components/ui/JumpToLatest';
 import { PendingCard } from '../../components/ui/PendingCard';
-import { openPastConversation } from './data';
+import { editMessage, openPastConversation } from './data';
+import { canEditMessage } from './editing';
 import { CHAT_STARTERS } from './starters';
 import styles from './Conversation.module.css';
 
@@ -61,6 +64,9 @@ export function Conversation() {
   const messagesRaw = useStore((s) => s.messages);
   const messagesLen = messagesRaw.length;
   const lastMsgId = messagesLen > 0 ? messagesRaw[messagesLen - 1].id : -1;
+  // A send's turn is bound to your message after the reply ends, which changes neither the
+  // list's length nor its last message, so the count of bound turns re-creates it too.
+  const boundTurns = useStore((s) => s.messages.reduce((n, m) => (m.turn ? n + 1 : n), 0));
   const streaming = useStore((s) => !isPastSession && s.streaming);
   const inContext = useStore((s) => (isPastSession ? null : s.inContext));
   const operator = useStore((s) => s.operator);
@@ -74,11 +80,10 @@ export function Conversation() {
   const newSession = useStore((s) => s.newSession);
   const dataMode = useStore((s) => s.dataMode);
   const showToast = useStore((s) => s.showToast);
-  // FIX 4: last used model id (from usage SSE event via store)
-  const lastUsedModel = useStore((s) => (isPastSession ? null : s.lastUsedModel));
 
   // Memoize the messages array passed to the list: re-create only when length,
-  // last id, or streaming flag changes (not on every token flush of the tail).
+  // last id, streaming flag, or bound turn count changes (not on every token flush
+  // of the tail).
   // This means the .map() over the list re-runs only on structural changes, not
   // on every ~48ms delta flush. MessageItem is already React.memo'd so even
   // when messages is a new array, unchanged items bail out in reconciliation.
@@ -86,7 +91,7 @@ export function Conversation() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list re-creates only when its shape or the streaming tail changes, not on every store flush
   const liveMessages = useMemo(
     () => messagesRaw,
-    [messagesLen, lastMsgId, streaming, streamingText],
+    [messagesLen, lastMsgId, streaming, streamingText, boundTurns],
   );
   const messages = isPastSession ? (pastMessages ?? []) : liveMessages;
 
@@ -113,6 +118,7 @@ export function Conversation() {
   // re-renders during a turn; all prior messages stay stable. The streaming text
   // itself is chunked (StreamingText) so its own re-render cost is bounded.
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const editView = { liveSessionId: getLiveSessionId(), streaming, isPastSession };
   const isStreamingLast = streaming && lastMsg?.role === 'hachi';
 
   // Streaming chat was silent to screen readers: no aria-live region existed
@@ -225,7 +231,7 @@ export function Conversation() {
   }, []);
 
   // An empty assistant bubble after a failed send does not mean Hachi is working.
-  const { state, label } = useHachiStatus();
+  const { state } = useHachiStatus();
   const startBlocked = useTaskStartBlocker();
 
   // Active session title: only use a session explicitly marked active.
@@ -233,13 +239,17 @@ export function Conversation() {
   // conversation (newSessionLive clears all active flags but keeps the list).
   const sessionLabel = isPastSession
     ? (sessions.find((s) => s.id === pastId)?.title ?? 'Past conversation')
-    : (activeSession?.title ?? 'New conversation');
+    : (activeSession?.title ?? 'New chat');
 
-  function selectConversation(id?: string) {
-    if (id) switchSession(id);
-    else newSession();
+  function selectConversation(id: string) {
+    switchSession(id);
     if (sessionParam) void navigate({ to: '/conversation' });
     pickerButton.current?.focus();
+  }
+
+  function startConversation() {
+    newSession();
+    if (sessionParam) void navigate({ to: '/conversation' });
   }
 
   // Filter chat starters to those whose integration is connected (or have no requirement)
@@ -300,9 +310,10 @@ export function Conversation() {
             aria-expanded={pickerOpen}
             onClick={() => setPickerOpen((v) => !v)}
             // Names the action as well as the session; the bare label told users nothing
-            // about the picker. Keeps the full title, which the 320px maxWidth truncates.
+            // about the picker, and a new chat's title would repeat the New chat button.
+            // Keeps the full title, which the 320px maxWidth truncates.
+            aria-label={`${sessionLabel}: switch conversation`}
             title={`${sessionLabel}: switch conversation`}
-            style={{ borderRadius: 8 }}
           >
             <span className={styles.sessionTitle}>{sessionLabel}</span>
             <span
@@ -319,16 +330,21 @@ export function Conversation() {
               sessions={sessions}
               activeId={pastId ?? activeSessionId ?? null}
               onSwitch={selectConversation}
-              onNew={selectConversation}
               onDelete={handleDeleteSession}
               onCleanupEmpty={handleCleanupEmpty}
               onClose={() => setPickerOpen(false)}
             />
           )}
         </div>
-        <span data-status className={styles.statusText}>
-          {label}
-        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={['hachi-ghost-icon-btn-bg', styles.newChat].join(' ')}
+          onClick={startConversation}
+        >
+          <Icon name="plus" size={16} />
+          New chat
+        </Button>
       </div>
 
       {/* Announces the completed reply to screen readers. Streaming updates the
@@ -402,6 +418,7 @@ export function Conversation() {
             {!chatEmpty && (
               <div className={styles.messageList}>
                 {messages.map((msg, idx) => {
+                  const editable = canEditMessage(msg, editView);
                   const isLast = idx === messages.length - 1;
                   const streamingThis = isLast && isStreamingLast;
                   return (
@@ -414,7 +431,7 @@ export function Conversation() {
                         isStreaming={streamingThis}
                         operator={operator}
                         onRetry={isPastSession ? undefined : handleRetry}
-                        lastUsedModel={isLast ? lastUsedModel : null}
+                        onEdit={editable ? editMessage : undefined}
                       />
                     </div>
                   );

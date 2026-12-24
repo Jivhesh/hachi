@@ -98,6 +98,8 @@ from hachi.core.security import (
 from hachi.core.sessions import SessionStore, generate_title
 from hachi.core.storage import CheckpointManager
 from hachi.gateway.shared_services import ProcessSharedServices
+from hachi.gateway.turn_rewind import TurnLog, TurnRewindMixin
+from hachi.gateway.turns import TurnRequest, new_turn_id
 from hachi.gateway.workspace import (
     get_skills_dir,
     get_workspace_dir,
@@ -373,7 +375,7 @@ def _register_capability_setup_stub(
     tool_registry.register(schema, _handler)
 
 
-class AgentSession:
+class AgentSession(TurnRewindMixin):
     """A persistent session wrapping the execution loop.
 
     Memory architecture:
@@ -422,6 +424,7 @@ class AgentSession:
         # Per-session turn serialization: prevents concurrent chat() calls from
         # corrupting interleaved user/assistant/tool-pair message history.
         self._chat_lock = threading.Lock()
+        self._turn_log = TurnLog()
 
         # Session snapshot (rebuilt each turn to keep profile updates visible)
         self._memory_snapshot: str | None = None
@@ -1213,7 +1216,9 @@ class AgentSession:
     # Chat Entry Point
     # ==========================================
 
-    def chat(self, user_input: str, *, surface: str = "cli") -> str:  # always returns str
+    def chat(
+        self, user_input: str, *, surface: str = "cli", turn: TurnRequest | None = None
+    ) -> str:
         """Send a message to the agent and trigger the autonomous loop.
 
         Architecture:
@@ -1234,6 +1239,11 @@ class AgentSession:
             surface: The originating surface for this request, e.g. "cli", "tui",
                      "web", "webhook", or "schedule". Defaults to "cli". It is
                      recorded on the TurnContext.
+            turn: The id to run the turn under, when the caller names it. Without
+                  one, the turn gets a new id.
+
+        Returns:
+            The reply, always a string.
         """
         # Emit session.busy when another turn is already running so UIs can show
         # queued state. The acquire() then blocks until the current turn finishes.
@@ -1242,14 +1252,15 @@ class AgentSession:
             self._chat_lock.acquire()  # blocks until the current turn is done
 
         try:
-            return self._chat_impl(user_input, surface=surface)
+            self._rewind_for(turn)
+            return self._chat_impl(user_input, surface=surface, turn=turn)
         finally:
             self._chat_lock.release()
 
-    def _chat_impl(self, user_input: str, *, surface: str = "cli") -> str:
+    def _chat_impl(self, user_input: str, *, surface: str, turn: TurnRequest | None) -> str:
         """Internal single-turn implementation; must only be called while _chat_lock is held."""
         # 1. Refresh memory snapshot at turn start
-        turn_id = str(uuid.uuid4())[:8]
+        turn_id = turn.turn_id if turn is not None else new_turn_id()
 
         # Build the TraceContext and open the agent.turn ROOT span.  All child spans
         # (llm.generate, tool.call) will nest under this root via OTel context
@@ -1350,7 +1361,7 @@ class AgentSession:
                 # resume_cursor=0: a warm wake resumes the still-live in-memory session.
                 # Precise cursor + cold-start replay are the separate deferred resume work.
                 resume_cursor=0,
-                payload={"reason": suspend.reason},
+                payload={"reason": suspend.reason, "turn_id": turn_id},
                 updated_at=now,
             )
             RunStateStore().upsert(run)
@@ -1487,7 +1498,8 @@ class AgentSession:
         )
 
         # 5. Add user message and run with TurnContext (no mutation)
-        self.loop.add_user_message(user_input)
+        checkpoint = self.memory.capture_turn_checkpoint()
+        user_message = self.loop.add_user_message(user_input)
         # loop.run() may return None (e.g. empty content path); normalize to str
         response: str = self.loop.run(turn_context=turn_context) or ""
 
@@ -1502,10 +1514,11 @@ class AgentSession:
         # 7. Log messages to session store (non-critical, fire-and-forget)
         if self._session_store and self._session_id:
             try:
-                self._session_store.log_message(self._session_id, "user", user_input)
+                user_row_id = self._session_store.log_message(self._session_id, "user", user_input)
                 self._session_store.log_message(
                     self._session_id, "assistant", response or "", model=self.model_name or None
                 )
+                self._record_turn(turn_id, user_message, user_row_id, checkpoint)
                 self._emit_event(
                     SESSION_PERSISTED,
                     {
