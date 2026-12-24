@@ -3684,6 +3684,14 @@ for (const logo of logos) {
 - Avoid: encode validation errors with `jsonable_encoder` before putting them in a response.
 - Locked by: `tests/integration/test_session_turn_ids.py::test_a_slash_command_cannot_rewind`.
 
+### BB-354: Closing the first session permanently stopped scheduled tasks
+
+- Symptom: after the first gateway session shut down (or sessions were replaced after a provider change), scheduled tasks stopped firing until the gateway process restarted.
+- Root cause: `boot_agent` set `ProcessSharedServices.scheduler_runner_started = True` when starting the first session's `ScheduleRunner`, and `AgentSession.shutdown()` stopped that runner without clearing the flag or promoting another live session's waiting runner.
+- Fix: added `ProcessSharedServices.register_schedule_runner()` and `release_schedule_runner()` (guarded by `_schedule_runner_lock`) to track waiting runners, hand off execution to the next unstopped sibling on shutdown after stopping the departing runner outside the lock, reset `scheduler_runner_started` when none remain, and stop any active runner in `_shutdown_shared_queues()`.
+- Avoid: always pair process-wide runner start flags with a shutdown release/handoff path, stopping the departing thread before acquiring the handoff lock.
+- Locked by: `tests/test_agent_session_shutdown.py::TestScheduleRunnerHandoff`.
+
 <!--
 When you fix a bug: add BB-N here with a one-line Avoid rule, link the locking test, and (if the constraint is subtle) drop a comment next to the code itself.
 The agent pays far more attention to a comment beside the function than to a doc three directories away.
