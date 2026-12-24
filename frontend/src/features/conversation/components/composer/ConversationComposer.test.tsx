@@ -50,15 +50,18 @@ describe('ConversationComposer: sending', () => {
     expect(useStore.getState().composer).toBe(draft);
   });
 
-  it('shows the send shortcut only when the draft is ready', () => {
+  it('shows only the bar, with no hint under it', () => {
     const box = renderComposer();
-    expect(screen.queryByText(/Enter to send/)).toBeNull();
+    expect(screen.queryByText(/Type \/ for commands|Enter to send/)).toBeNull();
     type(box, 'Draft');
-    expect(screen.getByText(/Enter to send/).textContent).toContain('Shift+Enter');
+    expect(screen.queryByText(/Type \/ for commands|Enter to send/)).toBeNull();
+  });
+
+  it('adds a new line with Shift+Enter instead of sending', () => {
+    const box = renderComposer();
+    type(box, 'Draft');
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
     expect(startTask).not.toHaveBeenCalled();
-    type(box, '/me');
-    expect(screen.queryByText(/Enter to send/)).toBeNull();
   });
 
   it('sends the draft on Enter', () => {

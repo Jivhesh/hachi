@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from hachi.core.config import read_env
 from hachi.core.llm import Message
+from hachi.core.memory._rewind import HistoryRewindMixin
 
 if TYPE_CHECKING:
     from hachi.core.memory._conversation import IterationState
@@ -395,7 +396,7 @@ class TaskRecord:
         return f"[{self.skill_name}] {self.user_query} → {self.summary}"
 
 
-class MemoryManager:
+class MemoryManager(HistoryRewindMixin):
     """Production-grade session memory for the Hachi agent.
 
     Responsibilities:

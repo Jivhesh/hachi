@@ -22,6 +22,7 @@ import {
 import { loadDailySpend } from './spend';
 import { extractInjectedAttachments } from './injectedAttachments';
 import * as recovery from './chat_recovery';
+import { bindTurn, keepTurns, type TurnSend } from './chatTurns';
 import { ensureNotificationPermission, notifyApprovalPending } from '../../notifications';
 import type { Session, ActionCard } from '../types';
 
@@ -347,6 +348,9 @@ function adaptSession(raw: GatewaySession, idx: number): Session {
 // ============================================================
 // 4. Session lifecycle helpers
 // ============================================================
+
+/** The gateway session this tab sends to, or null before its first send. */
+export const getLiveSessionId = (): string | null => _liveSessionId;
 
 /** Create a new gateway session and cache the id. Throws on failure. */
 async function ensureSession(): Promise<string> {
@@ -746,6 +750,7 @@ export async function startTaskLive(
   text: string,
   hachiMsgId: number,
   attachmentIds: string[] = [],
+  turn: TurnSend = {},
 ): Promise<void> {
   // Cancel any in-flight stream first
   abortSse();
@@ -815,7 +820,7 @@ export async function startTaskLive(
   // Fire the POST in the background. We don't await the full response
   // because the turn streams via SSE. The POST response is the blocking
   // fallback; we rely on SSE events for incremental updates.
-  const postPromise = apiSend<{ session_id: string; response: string }>(
+  const postPromise = apiSend<{ session_id: string; response: string; turn_id?: string | null }>(
     'POST',
     `/sessions/${sessionId}/messages`,
     // Ingress idempotency: key the turn on the (stable) assistant-bubble id.
@@ -825,10 +830,12 @@ export async function startTaskLive(
       prompt: text,
       attachment_ids: attachmentIds,
       idempotency_key: buildTurnKey(_PAGE_NONCE, hachiMsgId),
+      rewind_to_turn_id: turn.rewindTo,
     },
     signal,
   )
     .then((res) => {
+      bindTurn(hachiMsgId, text, sessionId, res.turn_id);
       // If SSE didn't deliver a completed event (e.g. gateway closed stream early),
       // use the blocking response as the final text.
       const store = useStore.getState();
@@ -865,6 +872,7 @@ export async function startTaskLive(
         persistSessionId(null);
         _cursor = 0;
         abortSse();
+        if (turn.onFailure?.(err, true)) return;
 
         const store = useStore.getState();
         const resetText = recovery.applySessionReset(store, hachiMsgId, isSessionExpired);
@@ -906,6 +914,7 @@ export async function startTaskLive(
         return;
       }
 
+      if (turn.onFailure?.(err, false)) return;
       const store = useStore.getState();
       if (store.streaming && _hachiMsgId === hachiMsgId) {
         // HACHI-010: abort the SSE reader so it doesn't linger until idle timeout.
@@ -1388,7 +1397,7 @@ export async function loadConversationHistory(): Promise<void> {
     return;
   }
 
-  useStore.getState().hydrate({ messages: reconstructed });
+  useStore.getState().hydrate({ messages: keepTurns(reconstructed) });
 }
 
 /**

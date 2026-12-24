@@ -125,7 +125,9 @@ describe('Memory', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Audit and history' }));
     fireEvent.click(screen.getByRole('button', { name: 'View Reply to Priya about Q3' }));
     expect(await screen.findByText(/Viewing a past conversation/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Reply to Priya about Q3' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Reply to Priya about Q3: switch conversation' }),
+    ).toBeVisible();
   });
 });
 
@@ -168,7 +170,9 @@ describe('Conversation', () => {
     await screen.findByText('Archived reply');
     expect(screen.queryByText(/active-model/)).toBeNull();
     expect(screen.queryByText('Current message')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Reply to Priya about Q3' })).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: 'Reply to Priya about Q3: switch conversation' }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Back to current conversation' }));
     await screen.findByRole('textbox', { name: 'Message Hachi' });
     expect(screen.getByText('Current message')).toBeVisible();
@@ -183,13 +187,25 @@ describe('Conversation', () => {
     expect(screen.queryByText(/Viewing a past conversation/)).toBeNull();
   });
 
-  it('opens an editable conversation from the picker while reading history', async () => {
+  it('starts an editable conversation with New chat while reading history', async () => {
+    visit('/conversation?session=s2');
+    await screen.findByText(/Viewing a past conversation/);
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(await screen.findByRole('textbox', { name: 'Message Hachi' })).toBeVisible();
+    expect(screen.queryByText(/Viewing a past conversation/)).toBeNull();
+  });
+
+  it('opens another conversation from the picker while reading history', async () => {
     visit('/conversation?session=s2');
     await screen.findByText(/Viewing a past conversation/);
     fireEvent.click(screen.getByTitle(/switch conversation/));
-    fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    const recent = screen.getByRole('group', { name: 'Recent sessions' });
+    fireEvent.click(within(recent).getByRole('button', { name: /^Tidy up the Downloads folder/ }));
     expect(await screen.findByRole('textbox', { name: 'Message Hachi' })).toBeVisible();
     expect(screen.queryByText(/Viewing a past conversation/)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Tidy up the Downloads folder: switch conversation' }),
+    ).toBeVisible();
   });
 
   it('does not offer to send a file with an unrelated starter', async () => {
@@ -201,12 +217,12 @@ describe('Conversation', () => {
     expect(screen.queryByRole('button', { name: 'Create a routine' })).toBeNull();
   });
 
-  it('keeps the header and dog in agreement when a decision is pending', async () => {
+  it('shows a pending decision on the dog, with no status line in the header', async () => {
     visit('/conversation');
     await screen.findByRole('textbox', { name: 'Message Hachi' });
     const label = 'Hachi is blocked and needs you';
     expect(screen.getByRole('img', { name: label })).toBeVisible();
-    expect(within(screen.getByRole('main')).getByText(label)).toBeVisible();
+    expect(within(screen.getByRole('main')).queryByText(label)).toBeNull();
     expect(screen.queryByText('Hachi is on watch')).toBeNull();
   });
 
@@ -219,10 +235,33 @@ describe('Conversation', () => {
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(trigger);
-    const create = screen.getByRole('button', { name: 'New conversation' });
-    create.focus();
-    fireEvent.keyDown(create, { key: 'Escape' });
+    const cleanUp = screen.getByRole('button', { name: 'Clean up empty sessions' });
+    cleanUp.focus();
+    fireEvent.keyDown(cleanUp, { key: 'Escape' });
     expect(trigger).toHaveFocus();
+  });
+
+  it('offers New chat in the header and opens recent sessions on the first one', async () => {
+    visit('/conversation');
+    const trigger = await screen.findByTitle(/switch conversation/);
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeVisible();
+
+    fireEvent.click(trigger);
+    const recent = screen.getByRole('group', { name: 'Recent sessions' });
+
+    expect(within(recent).queryByRole('button', { name: /^New (chat|conversation)$/ })).toBeNull();
+    expect(within(recent).getAllByRole('button')[0]).toHaveFocus();
+  });
+
+  it('titles a new chat New chat without repeating the button name', async () => {
+    visit('/conversation');
+    await screen.findByTitle(/switch conversation/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+
+    const trigger = await screen.findByRole('button', { name: 'New chat: switch conversation' });
+    expect(trigger).toHaveTextContent('New chat');
+    expect(screen.getAllByRole('button', { name: 'New chat' })).toHaveLength(1);
   });
 });
 

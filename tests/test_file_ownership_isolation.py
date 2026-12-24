@@ -231,7 +231,10 @@ class TestFilesRoutesOwnership:
 
         seen_prompts: list[str] = []
         cp = GatewayControlPlane(
-            on_chat=lambda _sid, prompt: (seen_prompts.append(prompt), f"echo:{prompt}")[1],
+            on_chat=lambda _sid, prompt, *, turn=None: (
+                seen_prompts.append(prompt),
+                f"echo:{prompt}",
+            )[1],
         )
         app_b = create_gateway_app(cp, auth_token=_TOKEN_B)
 

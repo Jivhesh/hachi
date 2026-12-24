@@ -25,6 +25,7 @@ from hachi.gateway.schemas.sessions import (
 from hachi.gateway.session_stream import StreamWindow, session_event_stream
 from hachi.gateway.shared_services import resolve_session_store
 from hachi.gateway.slash_commands import handle_slash_command
+from hachi.gateway.turns import TurnRequest, new_turn_id
 
 _log = logging.getLogger(__name__)
 
@@ -212,7 +213,9 @@ def _add_message_routes(
             payload.attachment_ids,
             caller_hash=caller_hash,
         )
-        result = control_plane.send_message(session_id=session_id, prompt=augmented)
+        turn = TurnRequest(turn_id=new_turn_id(), rewind_to=payload.rewind_to_turn_id)
+        result = control_plane.send_message(session_id=session_id, prompt=augmented, turn=turn)
+        result["turn_id"] = turn.turn_id
         # Persist only on success (send_message raises on failure → left retryable).
         if store is not None:
             store.save_idempotent_response(session_id, idem_key, result)

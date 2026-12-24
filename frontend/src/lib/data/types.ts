@@ -340,6 +340,10 @@ export interface ChatMessage {
   ts?: number;
   /** Structural error flag: true when the hachi bubble represents a failed turn. */
   error?: boolean;
+  /** The gateway turn your message started, which an edit rewinds to. */
+  turn?: { sessionId: string; turnId: string };
+  /** The turn an edit replaces, kept until the edit has its own turn so Retry rewinds too. */
+  rewindTo?: string;
 }
 
 // ----- run pack (live run) -----

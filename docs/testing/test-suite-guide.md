@@ -103,7 +103,7 @@ It does not replace the full gate before merge.
 
 ## 7. Read the CI results
 
-On pull requests, CI runs the full Python suite, SQLite backend tests on Ubuntu, macOS, and Windows, lint and architecture checks, security checks, skill lint, evaluation cases, and frontend contract checks.
+On pull requests, CI runs the full Python suite, SQLite backend tests on Ubuntu, macOS, and Windows, clean-home first-run checks on Ubuntu, macOS, and Windows, lint and architecture checks, security checks, skill lint, evaluation cases, and frontend contract checks.
 The pull request workflow separately checks the title, description, issue link, and commit messages.
 
 Open the failed job in the pull request's Checks tab.

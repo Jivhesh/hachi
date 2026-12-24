@@ -26,8 +26,10 @@
   align-items: center;
   gap: 5px;
   max-width: min(20rem, 100%);
-  min-height: calc(var(--space-7) - var(--space-1));
-  padding: 4px 8px;
+  /* The New chat button's height and corners, so the two line up across the header. */
+  min-height: var(--space-6);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
   cursor: pointer;
   font: inherit;
   font-size: 16px;
@@ -56,11 +58,9 @@
   transform: none;
 }
 
-.statusText {
+.newChat {
   margin-left: auto;
   flex-shrink: 0;
-  font: var(--text-small);
-  color: var(--hachi-muted);
 }
 
 .pastBanner {
@@ -161,7 +161,6 @@
     padding: 0 16px;
     height: auto;
     min-height: 56px;
-    flex-wrap: wrap;
     padding-top: 10px;
     padding-bottom: 10px;
     gap: 8px;
@@ -171,7 +170,7 @@
     padding: 0 16px;
   }
 
-  /* Leave space for the session title and status at the top of a short phone. */
+  /* Leave space for the session title and New chat at the top of a short phone. */
   .welcome {
     padding-block: var(--space-3);
   }

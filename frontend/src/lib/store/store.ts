@@ -364,7 +364,7 @@ interface Actions {
 // Internal id counter (module-level, not in state)
 // ============================================================
 let _id = 100;
-function nextId() {
+export function nextId() {
   return ++_id;
 }
 
@@ -1287,11 +1287,13 @@ export const useStore = create<State & Actions>()(
           // Find the last user prompt and the trailing (failed) assistant bubble.
           const msgs = get().messages;
           let youText: string | null = null;
+          let rewindTo: string | undefined;
           let hachiId: number | null = null;
           for (let i = msgs.length - 1; i >= 0; i -= 1) {
             if (hachiId === null && msgs[i].role === 'hachi') hachiId = msgs[i].id;
             if (msgs[i].role === 'you') {
               youText = msgs[i].text;
+              rewindTo = msgs[i].rewindTo;
               break;
             }
           }
@@ -1307,7 +1309,7 @@ export const useStore = create<State & Actions>()(
             ),
           }));
           if (get().dataMode === 'live') {
-            startTaskLive(youText, retryHachiId).catch(() => {
+            startTaskLive(youText, retryHachiId, [], { rewindTo }).catch(() => {
               set((s) => ({
                 streaming: false,
                 messages: s.messages.map((m) =>

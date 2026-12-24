@@ -2556,3 +2556,39 @@ Bare `GatewayControlPlane()` instances without a queue keep the inline `resume_r
 Why.
 A handler registered only on an existing session's queue cannot receive wakes after a restart before any session boots.
 `SQLiteJobQueue` already leaves handler-name rows unowned in `jobs.db`, so a process-level queue in `ProcessSharedServices` survives restarts without duplicating worker logic.
+
+## Let a send rewind the conversation to just before an earlier turn (2026-12-23)
+
+Found.
+To edit a sent message the way other chat apps do (#842), the model, the transcript, and the UI must all forget the edited turn and everything after it.
+The gateway named no turn across its API, and nothing removed history: the UI's message ids are its own, and the in-memory history is compacted, so a position in the UI doesn't match a position in memory.
+A first design that named the turn by its position from the end plus its text could delete the wrong turns for good, because slash commands and failed sends leave no transcript rows and repeated prompts such as "yes" match each other.
+
+Decided.
+`POST /sessions/{session_id}/messages` returns the `turn_id` it ran under and takes an optional `rewind_to_turn_id` (#845).
+`AgentSession.chat` rewinds and then runs the new turn under one hold of its chat lock, so a scheduled turn can't run in between and an edit sent after Stop waits for the cancelled turn.
+`TurnLog` in `src/hachi/gateway/turn_rewind.py` remembers, for each completed turn, its user message object in memory, its first transcript row, and memory's state when it started.
+The rewind checks first and changes nothing when it refuses: an unknown turn, a compaction summary in progress that covers removed turns, or a daily spending cap that would block the new turn each return a 409.
+Then it deletes the transcript rows, cuts memory's history at that message by identity (or rebuilds it from the transcript when compaction already removed the message), restores the skill and task ledger, clears the memory prefetch, cancels the runs the removed turns left waiting, and titles the conversation again when its first turn goes.
+`interaction_log` rows of removed turns get `rewound_at` and stay as the audit trail; episodes leave them out.
+These stay as they are: facts already saved to long-term memory, spend, and what tools already did.
+A retried send whose rewind already happened runs without rewinding again.
+The maintainer chose a real rewind over sending the edited text as a new message, and marking audit rows over deleting them.
+
+Why.
+An edit only means something if the model no longer sees what was edited away, and a server-issued turn id is the one reference that can't point at the wrong turn.
+Doing the rewind inside the send keeps it atomic with the turn that replaces it.
+
+## Show no model name under replies (2026-12-24)
+
+Found.
+Issue 11 added a "last used model" badge under the latest reply, so you could confirm which model answered.
+When the conversation screen moved to icon-only message buttons, the badge's model id was the only text left under a reply.
+
+Decided.
+The conversation screen shows no model name; the maintainer asked for it to go.
+The chat loader still records `lastUsedModel` in the store, but nothing reads it now.
+This reverses only the badge in Issue 11; hiding the routing slots that have no router stands.
+
+Why.
+The maintainer judged the badge's text under every reply to cost more than the confirmation it gave.

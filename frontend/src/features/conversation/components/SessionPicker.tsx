@@ -12,7 +12,6 @@ interface SessionPickerProps {
   sessions: Session[];
   activeId: string | null;
   onSwitch: (id: string) => void;
-  onNew: () => void;
   onDelete: (id: string) => void;
   onCleanupEmpty: () => void;
   onClose: () => void;
@@ -23,15 +22,14 @@ export function SessionPicker({
   sessions,
   activeId,
   onSwitch,
-  onNew,
   onDelete,
   onCleanupEmpty,
   onClose,
 }: SessionPickerProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const newButton = useRef<HTMLButtonElement>(null);
+  // Opening moves keyboard focus to the first conversation in the list.
   useEffect(() => {
-    newButton.current?.focus();
+    ref.current?.querySelector('button')?.focus();
   }, []);
 
   // Close on outside click
@@ -64,20 +62,6 @@ export function SessionPicker({
       aria-label="Recent sessions"
       className={styles.menu}
     >
-      {/* New conversation row */}
-      <button
-        ref={newButton}
-        type="button"
-        className={['hachi-ghost-icon-btn-bg', styles.newButton].filter(Boolean).join(' ')}
-        onClick={() => {
-          onNew();
-          onClose();
-        }}
-      >
-        <Icon name="plus" size={14} />
-        New conversation
-      </button>
-
       {/* Session list: filter out empty unnamed sessions (0 turns, no title) */}
       {sessions.filter(
         (s) => s.active || !(s.turns === 0 && (s.title === 'Unnamed session' || !s.title)),

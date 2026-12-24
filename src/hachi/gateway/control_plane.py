@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from hachi.gateway._session_ownership import OwnerAccess
 from hachi.gateway._startup import GatewayStartup, startup_timeout_seconds
+from hachi.gateway.turns import ChatHandler, TurnRequest
 
 if TYPE_CHECKING:
     from hachi.jobs.queue import JobQueue
@@ -105,7 +106,7 @@ class GatewayControlPlane:
         ) = None,
         on_connect: Callable[[str, ConnectRequest], None] | None = None,
         on_disconnect: Callable[[str], None] | None = None,
-        on_chat: Callable[[str, str], str] | None = None,
+        on_chat: ChatHandler | None = None,
         read_events: Callable[[str, int, int], list[GatewayEvent]] | None = None,
         get_session_state: Callable[[str], dict[str, Any]] | None = None,
         get_recent_sessions: Callable[[int], list[dict[str, Any]]] | None = None,
@@ -439,7 +440,9 @@ class GatewayControlPlane:
             record = self._connections.get(session_id)
         return self._owners.read(session_id, record)
 
-    def send_message(self, *, session_id: str, prompt: str) -> dict[str, Any]:
+    def send_message(
+        self, *, session_id: str, prompt: str, turn: TurnRequest | None = None
+    ) -> dict[str, Any]:
         if self._on_chat is None:
             raise GatewayUnavailableError("chat runtime is not attached")
 
@@ -473,7 +476,7 @@ class GatewayControlPlane:
             )
 
         req = ChatRequest(session_id=normalized_session_id, prompt=normalized_prompt)
-        result = self._on_chat(req.session_id, req.prompt)
+        result = self._on_chat(req.session_id, req.prompt, turn=turn)
         response = ChatResponse(
             session_id=req.session_id,
             response=result,

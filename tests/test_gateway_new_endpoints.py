@@ -535,7 +535,7 @@ def _make_cp_with_chat() -> GatewayControlPlane:
     def _connect(session_id: str, req) -> None:
         pass
 
-    def _chat(session_id: str, prompt: str) -> str:
+    def _chat(session_id: str, prompt: str, *, turn: object = None) -> str:
         return f"LLM reply to: {prompt}"
 
     def _events(session_id: str, after: int, limit: int):
@@ -638,7 +638,7 @@ def _make_cp_with_memory() -> tuple[GatewayControlPlane, list[tuple[str, str]], 
     def _connect(session_id: str, req) -> None:
         pass
 
-    def _chat(session_id: str, prompt: str) -> str:
+    def _chat(session_id: str, prompt: str, *, turn: object = None) -> str:
         return f"LLM reply to: {prompt}"
 
     def _events(session_id: str, after: int, limit: int):
@@ -756,7 +756,7 @@ def test_normal_message_not_affected_by_slash_handler() -> None:
     def _connect(session_id: str, req) -> None:
         pass
 
-    def _chat(session_id: str, prompt: str) -> str:
+    def _chat(session_id: str, prompt: str, *, turn: object = None) -> str:
         forwarded_prompts.append(prompt)
         return "LLM says hi"
 
@@ -792,7 +792,7 @@ def test_slash_not_sent_to_llm() -> None:
     def _connect(session_id: str, req) -> None:
         pass
 
-    def _chat(session_id: str, prompt: str) -> str:
+    def _chat(session_id: str, prompt: str, *, turn: object = None) -> str:
         llm_called.append(prompt)
         return "LLM response"
 

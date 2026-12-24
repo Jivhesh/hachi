@@ -2090,6 +2090,8 @@ export interface components {
             rating?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Rewound At */
+            rewound_at?: string | null;
         };
         /**
          * LimitsRequest
@@ -2385,6 +2387,8 @@ export interface components {
             attachment_ids: string[];
             /** Idempotency Key */
             idempotency_key?: string | null;
+            /** Rewind To Turn Id */
+            rewind_to_turn_id?: string | null;
         };
         /**
          * SessionMessageResponse
@@ -2395,6 +2399,8 @@ export interface components {
             response: string;
             /** Session Id */
             session_id?: string | null;
+            /** Turn Id */
+            turn_id?: string | null;
         };
         /**
          * SetupApplyRequest

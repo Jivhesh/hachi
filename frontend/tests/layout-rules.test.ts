@@ -5,10 +5,26 @@ import { phoneBlock, ruleBody, selectorBody, stylesheet } from './module-css';
 
 // Layout guards that jsdom can't measure, read from the stylesheets (see module-css.ts).
 
-it('keeps the conversation status in the layout beside long session titles', () => {
+it('keeps New chat in the layout beside long session titles', () => {
   const css = stylesheet('../src/features/conversation/Conversation.module.css');
-  expect(ruleBody(css, 'statusText')).not.toMatch(/position\s*:\s*absolute/);
+  expect(ruleBody(css, 'newChat')).toMatch(/flex-shrink\s*:\s*0/);
+  expect(ruleBody(css, 'newChat')).not.toMatch(/position\s*:\s*absolute/);
   expect(ruleBody(css, 'titleWrap')).toMatch(/min-width\s*:\s*0/);
+});
+
+it('keeps New chat on the session title row on a phone', () => {
+  const header = ruleBody(
+    phoneBlock(stylesheet('../src/features/conversation/Conversation.module.css')),
+    'header',
+  );
+  expect(header ?? '').not.toMatch(/flex-wrap\s*:\s*wrap/);
+});
+
+it('keeps the empty message bar one line tall on a phone', () => {
+  const composer = stylesheet(
+    '../src/features/conversation/components/composer/ConversationComposer.module.css',
+  );
+  expect(selectorBody(composer, '.textarea::placeholder')).toMatch(/white-space\s*:\s*nowrap/);
 });
 
 it('keeps the Review count together and lets the subtitle wrap on phones', () => {

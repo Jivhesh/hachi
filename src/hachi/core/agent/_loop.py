@@ -545,9 +545,11 @@ class ExecutionLoop:
         finally:
             detach_otel_context(otel_token)
 
-    def add_user_message(self, text: str):
-        """Add a user query to the active session history via the MemoryManager."""
-        self.memory.add_message(Message(role="user", content=text))
+    def add_user_message(self, text: str) -> Message:
+        """Add a user query to the active session history, and return the message added."""
+        message = Message(role="user", content=text)
+        self.memory.add_message(message)
+        return message
 
     def _build_system_prompt(self) -> str:
         """Construct the full system prompt from the base prompt and the task ledger header.

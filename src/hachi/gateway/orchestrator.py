@@ -98,6 +98,8 @@ from hachi.core.security import (
 from hachi.core.sessions import SessionStore, generate_title
 from hachi.core.storage import CheckpointManager
 from hachi.gateway.shared_services import ProcessSharedServices
+from hachi.gateway.turn_rewind import TurnLog, TurnRewindMixin
+from hachi.gateway.turns import TurnRequest, new_turn_id
 from hachi.gateway.workspace import (
     get_skills_dir,
     get_workspace_dir,
@@ -373,7 +375,7 @@ def _register_capability_setup_stub(
     tool_registry.register(schema, _handler)
 
 
-class AgentSession:
+class AgentSession(TurnRewindMixin):
     """A persistent session wrapping the execution loop.
 
     Memory architecture:
@@ -422,6 +424,7 @@ class AgentSession:
         # Per-session turn serialization: prevents concurrent chat() calls from
         # corrupting interleaved user/assistant/tool-pair message history.
         self._chat_lock = threading.Lock()
+        self._turn_log = TurnLog()
 
         # Session snapshot (rebuilt each turn to keep profile updates visible)
         self._memory_snapshot: str | None = None
@@ -453,6 +456,7 @@ class AgentSession:
 
         # Scheduler reference, set by boot_agent after ScheduleRunner starts.
         self._scheduler: Any = None
+        self._shared_services: ProcessSharedServices | None = None
 
         # When True, _enqueue_title_job uses handler_name= instead of
         # func= so the job survives a restart.  Set by boot_agent when
@@ -1212,7 +1216,9 @@ class AgentSession:
     # Chat Entry Point
     # ==========================================
 
-    def chat(self, user_input: str, *, surface: str = "cli") -> str:  # always returns str
+    def chat(
+        self, user_input: str, *, surface: str = "cli", turn: TurnRequest | None = None
+    ) -> str:
         """Send a message to the agent and trigger the autonomous loop.
 
         Architecture:
@@ -1233,6 +1239,11 @@ class AgentSession:
             surface: The originating surface for this request, e.g. "cli", "tui",
                      "web", "webhook", or "schedule". Defaults to "cli". It is
                      recorded on the TurnContext.
+            turn: The id to run the turn under, when the caller names it. Without
+                  one, the turn gets a new id.
+
+        Returns:
+            The reply, always a string.
         """
         # Emit session.busy when another turn is already running so UIs can show
         # queued state. The acquire() then blocks until the current turn finishes.
@@ -1241,14 +1252,15 @@ class AgentSession:
             self._chat_lock.acquire()  # blocks until the current turn is done
 
         try:
-            return self._chat_impl(user_input, surface=surface)
+            self._rewind_for(turn)
+            return self._chat_impl(user_input, surface=surface, turn=turn)
         finally:
             self._chat_lock.release()
 
-    def _chat_impl(self, user_input: str, *, surface: str = "cli") -> str:
+    def _chat_impl(self, user_input: str, *, surface: str, turn: TurnRequest | None) -> str:
         """Internal single-turn implementation; must only be called while _chat_lock is held."""
         # 1. Refresh memory snapshot at turn start
-        turn_id = str(uuid.uuid4())[:8]
+        turn_id = turn.turn_id if turn is not None else new_turn_id()
 
         # Build the TraceContext and open the agent.turn ROOT span.  All child spans
         # (llm.generate, tool.call) will nest under this root via OTel context
@@ -1349,7 +1361,7 @@ class AgentSession:
                 # resume_cursor=0: a warm wake resumes the still-live in-memory session.
                 # Precise cursor + cold-start replay are the separate deferred resume work.
                 resume_cursor=0,
-                payload={"reason": suspend.reason},
+                payload={"reason": suspend.reason, "turn_id": turn_id},
                 updated_at=now,
             )
             RunStateStore().upsert(run)
@@ -1486,7 +1498,8 @@ class AgentSession:
         )
 
         # 5. Add user message and run with TurnContext (no mutation)
-        self.loop.add_user_message(user_input)
+        checkpoint = self.memory.capture_turn_checkpoint()
+        user_message = self.loop.add_user_message(user_input)
         # loop.run() may return None (e.g. empty content path); normalize to str
         response: str = self.loop.run(turn_context=turn_context) or ""
 
@@ -1501,10 +1514,11 @@ class AgentSession:
         # 7. Log messages to session store (non-critical, fire-and-forget)
         if self._session_store and self._session_id:
             try:
-                self._session_store.log_message(self._session_id, "user", user_input)
+                user_row_id = self._session_store.log_message(self._session_id, "user", user_input)
                 self._session_store.log_message(
                     self._session_id, "assistant", response or "", model=self.model_name or None
                 )
+                self._record_turn(turn_id, user_message, user_row_id, checkpoint)
                 self._emit_event(
                     SESSION_PERSISTED,
                     {
@@ -1604,11 +1618,18 @@ class AgentSession:
 
         return response  # guaranteed str by the `or ""` normalization above
 
+    def _stop_schedule_runner(self) -> None:
+        runner = getattr(self, "_schedule_runner", None)
+        if runner is None:
+            return
+        runner.stop()
+        shared = getattr(self, "_shared_services", None)
+        if shared is not None:
+            shared.release_schedule_runner(runner)
+
     def shutdown(self) -> None:
         """Gracefully close all persistent connections, MCP servers, and session store."""
-        runner = getattr(self, "_schedule_runner", None)
-        if runner is not None:
-            runner.stop()
+        self._stop_schedule_runner()
 
         if self._resident_worker:
             self._resident_worker.stop()
@@ -3206,13 +3227,11 @@ def boot_agent(
             )
 
     _schedule_runner = ScheduleRunner(scheduler, fire=_fire_schedule)
-    # The shared Scheduler object still races if two independent runner
-    # threads tick it concurrently, so only the first session in this process
-    # starts the runner; later sessions reuse it without a second thread.
-    if not getattr(_shared, "scheduler_runner_started", False):
-        _schedule_runner.start()
-        _shared.scheduler_runner_started = True
-    session._schedule_runner = _schedule_runner  # stopped in shutdown()
+    # Only one runner ticks the shared Scheduler at a time; on shutdown, a live
+    # waiting sibling takes over (or the next booted session starts a new one).
+    _shared.register_schedule_runner(_schedule_runner)
+    session._shared_services = _shared
+    session._schedule_runner = _schedule_runner  # stopped & handed off in shutdown()
     session._scheduler = scheduler  # exposed for the companion web UI
 
     # ------------------------------------------------------------------
