@@ -9,7 +9,7 @@ function fileName(block: string): string | undefined {
   return /^\[Attached file: (.+)\]\n/.exec(block)?.[1];
 }
 
-/** Recover the original prompt and attachment chips from a stored user turn (BB-84). */
+/** Recover the original prompt and attachment chips from a stored user turn. */
 export function extractInjectedAttachments(text: string): {
   text: string;
   attachments: { name: string }[];
