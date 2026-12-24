@@ -3676,7 +3676,8 @@ for (const logo of logos) {
 - Avoid: copy text only through `copyText` from `frontend/src/lib/ui/clipboard.ts`, never through `navigator.clipboard` directly.
 - Locked by: `frontend/src/lib/ui/clipboard.test.ts` and `frontend/src/features/conversation/components/MessageItem.test.tsx`.
 
-### BB-353: Reopening a chat put file contents in the message bubble
+
+### BB-354: Reopening a chat put file contents in the message bubble
 
 - Symptom: after a reload, your message showed text from the attached file and lost its attachment chip.
 - Root cause: the history reader expected every attachment to include a tool path.

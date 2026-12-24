@@ -20,8 +20,8 @@ import {
   loadApprovals,
 } from '../../../features/approvals/data';
 import { loadDailySpend } from './spend';
-import * as recovery from './chat_recovery';
 import { extractInjectedAttachments } from './injectedAttachments';
+import * as recovery from './chat_recovery';
 import { ensureNotificationPermission, notifyApprovalPending } from '../../notifications';
 import type { Session, ActionCard } from '../types';
 
